@@ -40,4 +40,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           Compress-Archive -Path chatgpt-portable.exe -DestinationPath chatgpt-portable-windows-x64.zip
-          gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "ChatGPT Portable $env:GITHUB_REF_NAME" --notes "Portable Windows x64 build. Unzip and run chatgpt-portable.exe. Requires Chrome, Brave, Vivaldi, Edge, or Chromium." chatgpt-portable-windows-x64.zip
+          gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "ChatGPT Portable $env:GITHUB_REF_NAME" --notes "Portable Windows x64 build. Unzip and run chatgpt-portable.exe. Uses Microsoft WebView2 Runtime and opens in its own Windows window." chatgpt-portable-windows-x64.zip

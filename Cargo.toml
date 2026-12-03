@@ -1,8 +1,13 @@
 [package]
 name = "chatgpt-portable"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "Portable Windows launcher for the official ChatGPT website"
+description = "Portable Windows client for the official ChatGPT website"
+
+[target.'cfg(windows)'.dependencies]
+tao = "0.38"
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 embed-resource = "3"
