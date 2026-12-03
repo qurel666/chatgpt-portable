@@ -1,0 +1,43 @@
+name: Build ChatGPT Portable
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup update stable && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v6
+        with:
+          name: chatgpt-portable-windows-x64
+          path: target/release/chatgpt-portable.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: chatgpt-portable-windows-x64
+      - name: Publish portable ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path chatgpt-portable.exe -DestinationPath chatgpt-portable-windows-x64.zip
+          gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "ChatGPT Portable $env:GITHUB_REF_NAME" --notes "Portable Windows x64 build. Unzip and run chatgpt-portable.exe. Requires Chrome, Brave, Vivaldi, Edge, or Chromium." chatgpt-portable-windows-x64.zip
