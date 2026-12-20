@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 #[cfg(target_os = "windows")]
+mod desktop;
+#[cfg(target_os = "windows")]
 fn main() {
     windows_app::run();
 }
@@ -18,8 +20,8 @@ mod windows_app {
     use tao::{
         dpi::LogicalSize,
         event::{Event, WindowEvent},
-        event_loop::{ControlFlow, EventLoop},
-        platform::windows::{IconExtWindows, WindowBuilderExtWindows},
+        event_loop::ControlFlow,
+        platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
         window::{Icon, WindowBuilder},
     };
     use windows_sys::{
@@ -31,6 +33,7 @@ mod windows_app {
     };
     use wry::{NewWindowResponse, WebContext, WebViewBuilder, WebViewBuilderExtWindows};
 
+    use crate::desktop;
     const TITLE: &str = "ChatGPT";
     const CHAT: &str = "https://chatgpt.com/";
     const TEMPORARY_CHAT: &str = "https://chatgpt.com/?temporary-chat=true";
@@ -95,7 +98,10 @@ mod windows_app {
             );
         }
 
-        let event_loop = EventLoop::new();
+        if desktop::existing(url == TEMPORARY_CHAT) {
+            return Ok(());
+        }
+        let event_loop = desktop::event_loop();
         let state_file = data_directory.with_file_name("window.txt");
         let (mut normal, mut maximized) =
             read_size(&state_file).unwrap_or((LogicalSize::new(1120, 770), false));
@@ -114,10 +120,22 @@ mod windows_app {
             .with_visible(false)
             .build(&event_loop)?;
 
+        desktop::mark(window.hwnd());
+        let proxy = event_loop.create_proxy();
+        let auto_file = data_directory.with_file_name("updates.off");
+        if !auto_file.exists() {
+            desktop::update("check");
+        }
         let mut context = WebContext::new(Some(data_directory));
         let mut webview = Some(
             WebViewBuilder::new_with_web_context(&mut context)
                 .with_url(url)
+                .with_initialization_script(concat!("(()=>{if(location.origin!=='https://chatgpt.com'||top!==self)return; const css=String.raw`",include_str!("../ui/style.css"),"`;",include_str!("../ui/icons.js"),include_str!("../ui/catalog.js"),include_str!("../ui/client.js"),"})()"))
+                .with_ipc_handler(move |request|{
+                    if request.uri().scheme_str()==Some("https") && request.uri().host()==Some("chatgpt.com") && request.body().len()<80{
+                        let _=proxy.send_event(request.body().clone());
+                    }
+                })
                 .with_additional_browser_args("")
                 .with_navigation_handler(|url| {
                     browser_url(&url) || url.starts_with("blob:https://")
@@ -132,13 +150,84 @@ mod windows_app {
                 })
                 .build(&window)?,
         );
+        if let Some(view) = webview.as_ref() {
+            desktop::watch(view, event_loop.create_proxy());
+        }
         window.set_visible(true);
         if maximized {
             window.set_maximized(true);
         }
 
+        let mut minimized = false;
         event_loop.run(move |event, _, control_flow| {
             *control_flow = ControlFlow::Wait;
+            if let Event::UserEvent(ref action) = event
+                && let Some(view) = webview.as_ref()
+            {
+                match action.as_str() {
+                    "toggle" => {
+                        if window.is_focused() {
+                            window.set_minimized(true)
+                        } else {
+                            window.set_minimized(false);
+                            window.set_focus();
+                        }
+                    }
+                    "temporary" => {
+                        let _ = view.load_url(TEMPORARY_CHAT);
+                    }
+                    "pin" => window.set_always_on_top(true),
+                    "unpin" => window.set_always_on_top(false),
+                    "sleep" if window.is_minimized() => desktop::power(view, true),
+                    "notify" if !window.is_focused() => desktop::notify(window.hwnd()),
+                    "cache" => {
+                        if desktop::cache(view).is_err() {
+                            message("WebView2 cache unavailable", MB_ICONERROR);
+                        }
+                    }
+                    "recover" => {
+                        let _ = view.reload();
+                    }
+                    "updates:on" => {
+                        let _ = std::fs::remove_file(&auto_file);
+                        desktop::update("check");
+                    }
+                    "updates:off" => {
+                        let _ = std::fs::write(&auto_file, "off");
+                    }
+                    "updates:check" if !auto_file.exists() => desktop::update("check"),
+                    "updates:manual" => desktop::update("manual"),
+                    "rollback" => {
+                        if unsafe {
+                            windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                                window.hwnd() as _,
+                                w!("Вернуть предыдущую версию при выходе?"),
+                                w!("ChatGPT"),
+                                4,
+                            )
+                        } == 6
+                        {
+                            desktop::update("rollback");
+                        }
+                    }
+                    _ => {
+                        if let Some(key) = action.strip_prefix("key:")
+                            && !desktop::shortcut(window.hwnd(), key)
+                        {
+                            let _ = view.evaluate_script(
+                                "window.dispatchEvent(new Event('chat-key-error'))",
+                            );
+                        }
+                        if let Some(scale) = action
+                            .strip_prefix("zoom:")
+                            .and_then(|v| v.parse::<u32>().ok())
+                        {
+                            let _ = view.zoom(scale.clamp(60, 180) as f64 / 100.0);
+                        }
+                    }
+                }
+                return;
+            }
             let Event::WindowEvent {
                 event, window_id, ..
             } = event
@@ -147,6 +236,17 @@ mod windows_app {
             };
             if window_id != window.id() {
                 return;
+            }
+            if (window.is_minimized() != minimized || matches!(event, WindowEvent::Focused(true)))
+                && let Some(view) = webview.as_ref()
+            {
+                minimized = window.is_minimized();
+                if !minimized {
+                    desktop::power(view, false);
+                }
+                let _ = view.evaluate_script(&format!(
+                    "window.dispatchEvent(new CustomEvent('chat-window',{{detail:{minimized}}}))"
+                ));
             }
             if matches!(event, WindowEvent::Resized(_) | WindowEvent::CloseRequested)
                 && !window.is_minimized()
