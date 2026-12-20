@@ -1,4 +1,4 @@
-# ChatGPT Portable
+# ChatGPT
 
 Портативный клиент для Windows x64 на Rust. Открывает
 [официальный ChatGPT](https://chatgpt.com/) в собственном окне Windows с
@@ -7,7 +7,7 @@
 ## Запуск
 
 Скачайте ZIP на вкладке **Releases**, распакуйте его и запустите
-`chatgpt-portable.exe`. Устанавливать клиент, Rust или Chrome не нужно.
+`chatgpt.exe`. Устанавливать клиент, Rust или Chrome не нужно.
 Требуется [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 Если Runtime отсутствует, установите его отдельно.
 
@@ -26,6 +26,8 @@
 
 ## Возможности
 
+При закрытии клиент запоминает размер окна и режим развёртывания.
+
 Клиент отображает веб-версию ChatGPT. Доступность моделей, голоса, файлов,
 изображений и других инструментов определяет ChatGPT для аккаунта.
 Системные возможности, эксклюзивные для официального приложения Windows,
@@ -35,5 +37,5 @@
 
 В Windows со стабильным Rust и инструментами MSVC выполните
 `cargo build --release --locked`. Файл появится в
-`target/release/chatgpt-portable.exe`. GitHub Actions собирает версию Windows x64
+`target/release/chatgpt.exe`. GitHub Actions собирает версию Windows x64
 при отправке изменений и публикует ZIP для тегов релизов.

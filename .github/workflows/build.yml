@@ -1,4 +1,4 @@
-name: Build ChatGPT Portable
+name: Build ChatGPT
 
 on:
   push:
@@ -19,10 +19,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --release --locked
+      - run: ./.github/scripts/window.ps1
       - uses: actions/upload-artifact@v6
         with:
-          name: chatgpt-portable-windows-x64
-          path: target/release/chatgpt-portable.exe
+          name: chatgpt-windows-x64
+          path: target/release/chatgpt.exe
           if-no-files-found: error
 
   release:
@@ -34,10 +35,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: chatgpt-portable-windows-x64
-      - name: Publish portable ZIP
+          name: chatgpt-windows-x64
+      - name: Publish ZIP
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Compress-Archive -Path chatgpt-portable.exe -DestinationPath chatgpt-portable-windows-x64.zip
-          gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "ChatGPT Portable $env:GITHUB_REF_NAME" --notes "Portable Windows x64 build. Unzip and run chatgpt-portable.exe. Uses Microsoft WebView2 Runtime and opens in its own Windows window." chatgpt-portable-windows-x64.zip
+          Compress-Archive -Path chatgpt.exe -DestinationPath chatgpt-windows-x64.zip
+          gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "ChatGPT $env:GITHUB_REF_NAME" --notes "Windows x64 build. Unzip and run chatgpt.exe. Uses Microsoft WebView2 Runtime and opens in its own Windows window." chatgpt-windows-x64.zip

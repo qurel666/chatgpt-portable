@@ -7,7 +7,7 @@ fn main() {
 
 #[cfg(not(target_os = "windows"))]
 fn main() {
-    eprintln!("ChatGPT Portable requires Windows and the Microsoft WebView2 Runtime.");
+    eprintln!("ChatGPT requires Windows and the Microsoft WebView2 Runtime.");
     std::process::exit(1);
 }
 
@@ -31,7 +31,7 @@ mod windows_app {
     };
     use wry::{NewWindowResponse, WebContext, WebViewBuilder, WebViewBuilderExtWindows};
 
-    const TITLE: &str = "ChatGPT Portable";
+    const TITLE: &str = "ChatGPT";
     const CHAT: &str = "https://chatgpt.com/";
     const TEMPORARY_CHAT: &str = "https://chatgpt.com/?temporary-chat=true";
 
@@ -48,10 +48,7 @@ mod windows_app {
                 return;
             }
             _ => {
-                message(
-                    "Usage: chatgpt-portable [--temporary | --help]",
-                    MB_ICONERROR,
-                );
+                message("Usage: chatgpt [--temporary | --help]", MB_ICONERROR);
                 std::process::exit(2);
             }
         };
@@ -68,6 +65,18 @@ mod windows_app {
             message(&format!("Could not open ChatGPT: {error}"), MB_ICONERROR);
             std::process::exit(1);
         }
+    }
+
+    fn read_size(path: &std::path::Path) -> Option<(LogicalSize<u32>, bool)> {
+        let saved = std::fs::read_to_string(path).ok()?;
+        let mut fields = saved.split_whitespace();
+        let width = fields.next()?.parse::<u32>().ok()?;
+        let height = fields.next()?.parse::<u32>().ok()?;
+        let maximized = fields.next()?.parse().ok()?;
+        if width < 450 || height < 360 || fields.next().is_some() {
+            return None;
+        }
+        Some((LogicalSize::new(width, height), maximized))
     }
 
     fn open_window(url: &str) -> Result<(), Box<dyn Error>> {
@@ -87,10 +96,18 @@ mod windows_app {
         }
 
         let event_loop = EventLoop::new();
+        let state_file = data_directory.with_file_name("window.txt");
+        let (mut normal, mut maximized) =
+            read_size(&state_file).unwrap_or((LogicalSize::new(1120, 770), false));
+        if let Some(monitor) = event_loop.primary_monitor() {
+            let screen = monitor.size().to_logical::<u32>(monitor.scale_factor());
+            normal.width = normal.width.min(screen.width.saturating_sub(16).max(450));
+            normal.height = normal.height.min(screen.height.saturating_sub(80).max(360));
+        }
         let icon = Icon::from_resource(1, None)?;
         let window = WindowBuilder::new()
             .with_title(TITLE)
-            .with_inner_size(LogicalSize::new(1120, 770))
+            .with_inner_size(normal)
             .with_min_inner_size(LogicalSize::new(450, 360))
             .with_window_icon(Some(icon.clone()))
             .with_taskbar_icon(Some(icon))
@@ -116,16 +133,42 @@ mod windows_app {
                 .build(&window)?,
         );
         window.set_visible(true);
+        if maximized {
+            window.set_maximized(true);
+        }
 
         event_loop.run(move |event, _, control_flow| {
             *control_flow = ControlFlow::Wait;
-            if let Event::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                window_id,
-                ..
+            let Event::WindowEvent {
+                event, window_id, ..
             } = event
-                && window_id == window.id()
+            else {
+                return;
+            };
+            if window_id != window.id() {
+                return;
+            }
+            if matches!(event, WindowEvent::Resized(_) | WindowEvent::CloseRequested)
+                && !window.is_minimized()
             {
+                maximized = window.is_maximized();
+                if !maximized {
+                    let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+                    if size.width >= 450 && size.height >= 360 {
+                        normal = size;
+                    }
+                }
+            }
+            if matches!(event, WindowEvent::CloseRequested) {
+                let contents = format!("{} {} {maximized}", normal.width, normal.height);
+                let temp = state_file.with_extension(format!("{}.tmp", std::process::id()));
+                if std::fs::write(&temp, contents)
+                    .and_then(|_| std::fs::rename(&temp, &state_file))
+                    .is_err()
+                {
+                    let _ = std::fs::remove_file(temp);
+                    message("Could not save the window size.", MB_ICONERROR);
+                }
                 // Close the WebView controller while its native parent still exists.
                 drop(webview.take());
                 *control_flow = ControlFlow::Exit;
@@ -144,7 +187,7 @@ mod windows_app {
             MessageBoxW(
                 std::ptr::null_mut(),
                 text.as_ptr(),
-                w!("ChatGPT Portable"),
+                w!("ChatGPT"),
                 MB_OK | icon,
             );
         }
